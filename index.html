@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>📂 Dosya Yükleme</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background-color: #111;
+      color: #eee;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      height: 100vh;
+      padding-top: 40px;
+      margin: 0;
+    }
+    h1 { color: #00d084; }
+    h3 { margin-bottom: 20px; color: #bbb; }
+    input, button {
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 8px;
+      border: none;
+      outline: none;
+    }
+    button {
+      background-color: #00d084;
+      color: black;
+      cursor: pointer;
+      transition: 0.2s;
+      font-weight: bold;
+    }
+    button:hover { background-color: #03c477; }
+    #status a { color: #00d084; }
+    ul {
+      list-style: none;
+      padding: 0;
+      margin-top: 20px;
+      width: 80%;
+      max-width: 600px;
+    }
+    li {
+      background: #222;
+      padding: 10px;
+      border-radius: 6px;
+      margin-bottom: 8px;
+      word-wrap: break-word;
+    }
+    a { color: #00d084; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    #logoutBtn {
+      position: absolute;
+      top: 15px;
+      right: 15px;
+      background-color: #ff5757;
+      color: white;
+    }
+  </style>
+</head>
+<body>
+  <button id="logoutBtn">Çıkış Yap</button>
+  <h1>📂 Dosya Yükleme</h1>
+  <h3 id="welcomeText"></h3>
+
+  <input type="file" id="fileInput" />
+  <button id="uploadBtn">Yükle</button>
+
+  <p id="status"></p>
+
+  <h2>🗂️ Yüklediğin Dosyalar</h2>
+  <ul id="fileList"></ul>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    // 🔹 Eğer giriş yapılmamışsa login'e yönlendir
+    if (localStorage.getItem("logged_in") !== "true") {
+      window.location.href = "login.html";
+    }
+
+    // 🔹 Aktif kullanıcıyı göster
+    const activeUser = localStorage.getItem("active_user");
+    if (activeUser) {
+      document.getElementById("welcomeText").textContent = "👋 Hoş geldin, " + activeUser;
+    }
+
+    // 🔹 Çıkış yap butonu
+    document.getElementById("logoutBtn").addEventListener("click", () => {
+      localStorage.removeItem("logged_in");
+      localStorage.removeItem("active_user");
+      window.location.href = "login.html";
+    });
+
+    // 🔹 Supabase ayarları
+    const SUPABASE_URL = "https://svgjkflqjdmxwzdlvelv.supabase.co";
+    const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InN2Z2prZmxxamRteHd6ZGx2ZWx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTk2NDY5MjMsImV4cCI6MjA3NTIyMjkyM30.1z3xeW2LQZw2u4QESQQBSZFpvXysrZhFGq33VpYPF0c";
+    const BUCKET_NAME = "uploads";
+
+    const { createClient } = supabase;
+    const client = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    // 🔹 Kullanıcıya özel ID oluştur
+    let userId = localStorage.getItem("user_id");
+    if (!userId) {
+      userId = "user_" + Math.random().toString(36).substring(2, 10);
+      localStorage.setItem("user_id", userId);
+    }
+
+    // 🔹 Türkçe karakterleri temizle
+    function sanitizeFileName(name) {
+      return name
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[çÇğĞıİöÖşŞüÜ]/g, c =>
+          ({ ç: "c", Ç: "C", ğ: "g", Ğ: "G", ı: "i", İ: "I", ö: "o", Ö: "O", ş: "s", Ş: "S", ü: "u", Ü: "U" }[c])
+        )
+        .replace(/\s+/g, "_")
+        .replace(/[^a-zA-Z0-9_.-]/g, "");
+    }
+
+    const status = document.getElementById("status");
+    const fileList = document.getElementById("fileList");
+
+    // 🔹 Dosya yükleme
+    document.getElementById("uploadBtn").addEventListener("click", async () => {
+      const fileInput = document.getElementById("fileInput");
+      const file = fileInput.files[0];
+
+      if (!file) {
+        status.textContent = "⚠️ Lütfen bir dosya seçin.";
+        return;
+      }
+
+      status.textContent = "⏳ Yükleniyor...";
+
+      const safeName = sanitizeFileName(file.name);
+      const filePath = `${userId}/${safeName}`;
+
+      const { error } = await client.storage
+        .from(BUCKET_NAME)
+        .upload(filePath, file, { upsert: true });
+
+      if (error) {
+        status.textContent = "❌ Yükleme hatası: " + error.message;
+        return;
+      }
+
+      status.textContent = "✅ Dosya yüklendi!";
+      loadFiles(); // yeniden listele
+    });
+
+    // 🔹 Dosyaları listele
+    async function loadFiles() {
+      fileList.innerHTML = "⏳ Dosyalar yükleniyor...";
+      const { data, error } = await client.storage
+        .from(BUCKET_NAME)
+        .list(userId + "/", { limit: 100 });
+
+      if (error) {
+        fileList.innerHTML = "❌ Listeleme hatası: " + error.message;
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        fileList.innerHTML = "<li>Henüz dosya yüklenmemiş.</li>";
+        return;
+      }
+
+      fileList.innerHTML = "";
+      data.forEach(({ name }) => {
+        const { data: publicData } = client.storage
+          .from(BUCKET_NAME)
+          .getPublicUrl(`${userId}/${name}`);
+        const li = document.createElement("li");
+        li.innerHTML = `<a href="${publicData.publicUrl}" target="_blank">${name}</a>`;
+        fileList.appendChild(li);
+      });
+    }
+
+    // Sayfa açıldığında dosyaları getir
+    loadFiles();
+  </script>
+</body>
+</html>
